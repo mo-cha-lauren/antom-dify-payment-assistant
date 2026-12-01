@@ -29,6 +29,7 @@ from utils.tools import (
 )
 
 from utils.antom_prompt import build_system_prompt
+from utils.model_protocol import compact_prompt_messages
 from utils.skill_agent_constants import HISTORY_TRANSCRIPT_MAX_CHARS
 from utils.skill_agent_debug import _dbg, _model_brief
 from utils.skill_agent_exec import _detect_skills_root
@@ -185,16 +186,16 @@ class AntomPaymentAssistantTool(Tool):
         messages: list[Any] = [SystemPromptMessage(content=system_content)]
         if history_messages:
             messages.extend(history_messages)
-        messages.append(UserPromptMessage(content=query))
+        task_message = UserPromptMessage(content=query)
+        messages.append(task_message)
 
         def compact() -> None:
             if memory_turns <= 0:
                 return
-            keep = 1 + memory_turns * 4
-            if len(messages) > keep:
-                system_msg = messages[0]
-                tail = messages[-(keep - 1):]
-                messages[:] = [system_msg, *tail]
+            messages[:] = compact_prompt_messages(
+                messages, limit=1 + memory_turns * 4,
+                pinned=(messages[0], task_message),
+            )
 
         final_text: str | None = None
         final_file_meta: dict[str, dict[str, str]] = {}
@@ -341,7 +342,13 @@ class AntomPaymentAssistantTool(Tool):
                         tools=tools,
                         stream=True,
                     )
-                except TypeError:
+                except TypeError as error:
+                    error_text = str(error)
+                    if not (
+                        "unexpected keyword argument 'tools'" in error_text
+                        or error_text == "tools are not supported"
+                    ):
+                        raise
                     response = self.session.model.llm.invoke(
                         model_config=model,
                         prompt_messages=prompt_messages,
@@ -376,7 +383,10 @@ class AntomPaymentAssistantTool(Tool):
                         nontext_content.extend(parts)
                     tc = _safe_get(msg, "tool_calls") or []
                     if isinstance(tc, list) and tc:
-                        tool_calls_all.extend(tc)
+                        # Dify SDK 0.10.2 supplies the current call-list snapshot.
+                        # Match its non-streaming accumulator: replacing the
+                        # snapshot avoids executing the same call multiple times.
+                        tool_calls_all = list(tc)
                         if not saw_tool_calls:
                             saw_tool_calls = True
                     if t:
@@ -399,8 +409,10 @@ class AntomPaymentAssistantTool(Tool):
                 elif combined_text and not saw_tool_calls and should_emit_user_text(combined_text):
                     yield from emit_typing(combined_text)
                 return combined_text, tool_calls_all, nontext_content, chunks_count, streamed_any
-            except Exception as e:
-                return "", [], {"error": "stream_parse_failed", "exception": str(e)}, chunks_count, streamed_any
+            except Exception:
+                # Provider exceptions can contain request headers or credentials.
+                # Fail the invocation without returning arbitrary exception text.
+                raise RuntimeError("model_invocation_failed") from None
 
         try:
             for step_idx in range(max_steps):
@@ -411,21 +423,13 @@ class AntomPaymentAssistantTool(Tool):
                         prompt_messages=messages,
                         tools=_build_prompt_message_tools(TOOL_SCHEMAS, PromptMessageTool),
                     )
-                except Exception as e:
-                    msg = str(e)
-                    if "NameResolutionError" in msg or "Failed to resolve" in msg:
-                        yield self.create_text_message(
-                            "❌ Model request failed: the model service hostname could not be resolved (DNS/network error).\n"
-                            "Error details:\n"
-                            + msg
-                            + "\n\nPlease check:\n"
-                            + "1) Whether the plugin host has the required internet access or proxy configuration.\n"
-                            + "2) Whether DNS can resolve the selected model provider hostname.\n"
-                            + "3) The selected model configuration and service availability.\n"
-                        )
-                    else:
-                        yield self.create_text_message("❌ Model request failed:\n" + msg)
-                    return
+                except Exception:
+                    final_text = (
+                        "❌ Model request failed. Check the selected model, its "
+                        "workspace configuration, and provider availability. "
+                        "This run stopped without retrying the failed request."
+                    )
+                    break
 
                 _dbg(
                     f"llm_return content_len={len(res_text)} tool_calls={len(tool_calls)} chunks={chunks} "
@@ -439,6 +443,7 @@ class AntomPaymentAssistantTool(Tool):
                     empty_responses = 0
                     messages.append(AssistantPromptMessage(content=res_text or "", tool_calls=tool_calls))
                     forced_text: str | None = None
+                    retry_prompts: list[str] = []
                     for tc in tool_calls:
                         call_id, name, arguments = _parse_tool_call(tc)
                         tool_name = str(name or "")
@@ -460,7 +465,7 @@ class AntomPaymentAssistantTool(Tool):
                                     content=json.dumps(result, ensure_ascii=False),
                                 )
                             )
-                            messages.append(UserPromptMessage(content=_tool_call_retry_prompt(tool_name, arg_detail)))
+                            retry_prompts.append(_tool_call_retry_prompt(tool_name, arg_detail))
                             continue
 
                         if tool_name in {"list_skill_files", "read_skill_file", "run_skill_command"}:
@@ -479,13 +484,9 @@ class AntomPaymentAssistantTool(Tool):
                                         content=json.dumps(result, ensure_ascii=False),
                                     )
                                 )
-                                messages.append(
-                                    UserPromptMessage(
-                                        content=(
-                                            f"You attempted `{tool_name}` before reading SKILL.md for {skill_name}. "
-                                            f"Call get_skill_metadata({skill_name!r}), then retry the tool call."
-                                        )
-                                    )
+                                retry_prompts.append(
+                                    f"You attempted `{tool_name}` before reading SKILL.md for {skill_name}. "
+                                    f"Call get_skill_metadata({skill_name!r}), then retry the tool call."
                                 )
                                 continue
                             if tool_name == "run_skill_command" and skill_name and not runtime.has_listed_skill_files(
@@ -503,13 +504,9 @@ class AntomPaymentAssistantTool(Tool):
                                         content=json.dumps(result, ensure_ascii=False),
                                     )
                                 )
-                                messages.append(
-                                    UserPromptMessage(
-                                        content=(
-                                            f"You attempted `{tool_name}` before inspecting the files for {skill_name}. "
-                                            f"Call list_skill_files({skill_name!r}), then retry the tool call."
-                                        )
-                                    )
+                                retry_prompts.append(
+                                    f"You attempted `{tool_name}` before inspecting the files for {skill_name}. "
+                                    f"Call list_skill_files({skill_name!r}), then retry the tool call."
                                 )
                                 continue
 
@@ -652,15 +649,16 @@ class AntomPaymentAssistantTool(Tool):
                                 workspace_relative_path=workspace_rel,
                                 overwrite=bool(arguments.get("overwrite") or False),
                             )
-                            out_name = os.path.basename(workspace_rel) if workspace_rel else ""
+                            out_name = os.path.basename(workspace_rel.strip().replace("\\", "/")) if workspace_rel else ""
                             if (
                                     isinstance(result, dict)
                                     and not result.get("error")
-                                    and temp_rel
+                                    and result.get("relative_path")
                                     and out_name
                             ):
-                                final_file_meta[temp_rel] = {
-                                    **(final_file_meta.get(temp_rel) or {}),
+                                output_relative_path = str(result["relative_path"])
+                                final_file_meta[output_relative_path] = {
+                                    **(final_file_meta.get(output_relative_path) or {}),
                                     "filename": out_name,
                                     "mime_type": _guess_mime_type(out_name),
                                 }
@@ -684,6 +682,7 @@ class AntomPaymentAssistantTool(Tool):
                                 content=json.dumps(result, ensure_ascii=False),
                             )
                         )
+                    messages.extend(UserPromptMessage(content=prompt) for prompt in retry_prompts)
                     if forced_text:
                         final_text = forced_text
                         break
@@ -898,15 +897,16 @@ class AntomPaymentAssistantTool(Tool):
                         workspace_relative_path=workspace_rel,
                         overwrite=bool(arguments.get("overwrite") or False),
                     )
-                    out_name = os.path.basename(workspace_rel) if workspace_rel else ""
+                    out_name = os.path.basename(workspace_rel.strip().replace("\\", "/")) if workspace_rel else ""
                     if (
                             isinstance(result, dict)
                             and not result.get("error")
-                            and temp_rel
+                            and result.get("relative_path")
                             and out_name
                     ):
-                        final_file_meta[temp_rel] = {
-                            **(final_file_meta.get(temp_rel) or {}),
+                        output_relative_path = str(result["relative_path"])
+                        final_file_meta[output_relative_path] = {
+                            **(final_file_meta.get(output_relative_path) or {}),
                             "filename": out_name,
                             "mime_type": _guess_mime_type(out_name),
                         }

@@ -8,13 +8,113 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from typing import Any
 
 from utils.skill_agent_constants import TEMP_SESSION_PREFIX
+
+
+COMMAND_TIMEOUT_SECONDS = 60
+INSTALL_TIMEOUT_SECONDS = 120
+COMMAND_OUTPUT_LIMIT_BYTES = 1_048_576
+
+
+def _stop_command(proc: subprocess.Popen) -> None:
+    """Stop the isolated process group, including children retaining pipes."""
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGTERM)
+        elif proc.poll() is None:
+            proc.terminate()
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=0.2)
+    except subprocess.TimeoutExpired:
+        pass
+    # A shell can exit while a descendant ignores SIGTERM. Kill its group even
+    # after the group leader exits, rather than waiting forever for pipe EOF.
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        elif proc.poll() is None:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _run_bounded_command(
+    command: list[str], *, cwd: str,
+    timeout: float = COMMAND_TIMEOUT_SECONDS,
+    max_output_bytes: int = COMMAND_OUTPUT_LIMIT_BYTES,
+) -> dict[str, Any]:
+    """Capture bounded output while enforcing a wall-clock deadline.
+
+    Dify's plugin host is POSIX. Pipes are drained incrementally, so oversized
+    output is rejected before it can be accumulated in memory. Failure results
+    deliberately omit arguments and partial output.
+    """
+    if timeout <= 0 or max_output_bytes < 1:
+        return {"error": "invalid_command_limits"}
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            command, cwd=cwd, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=(os.name == "posix"),
+        )
+        buffers = {"stdout": bytearray(), "stderr": bytearray()}
+        total = 0
+        deadline = time.monotonic() + timeout
+        with selectors.DefaultSelector() as selector:
+            for stream, label in ((proc.stdout, "stdout"), (proc.stderr, "stderr")):
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ, label)
+            while selector.get_map() or proc.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _stop_command(proc)
+                    return {"error": "command_timeout", "timeout_seconds": timeout}
+                for key, _ in selector.select(min(remaining, 0.1)):
+                    try:
+                        chunk = os.read(key.fileobj.fileno(), min(65_536, max_output_bytes - total + 1))
+                    except BlockingIOError:
+                        continue
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    total += len(chunk)
+                    if total > max_output_bytes:
+                        _stop_command(proc)
+                        return {"error": "command_output_limit_exceeded", "max_output_bytes": max_output_bytes}
+                    buffers[key.data].extend(chunk)
+                if not selector.get_map() and proc.poll() is None:
+                    time.sleep(min(remaining, 0.01))
+        return {
+            "returncode": proc.returncode,
+            "stdout": buffers["stdout"].decode("utf-8", errors="replace").strip(),
+            "stderr": buffers["stderr"].decode("utf-8", errors="replace").strip(),
+        }
+    except FileNotFoundError:
+        return {"error": "executable_not_found"}
+    except (OSError, ValueError):
+        return {"error": "subprocess_failed"}
+    finally:
+        if proc is not None:
+            if proc.poll() is None:
+                _stop_command(proc)
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
 
 
 def _detect_skills_root(explicit_path: str | None) -> str | None:
@@ -101,32 +201,22 @@ def _skill_contains_python_module(skill_path: str, module_name: str) -> bool:
 def _ensure_python_module(module_name: str, *, auto_install: bool, cwd: str) -> dict[str, Any]:
     if not module_name or not _is_safe_module_name(module_name):
         return {"ok": False, "error": "invalid module name", "module": module_name}
-    if importlib.util.find_spec(module_name) is not None:
+    try:
+        installed = importlib.util.find_spec(module_name) is not None
+    except (ModuleNotFoundError, ValueError):
+        installed = False
+    if installed:
         return {"ok": True, "module": module_name}
     if not auto_install:
         return {"ok": False, "error": "python module not found", "module": module_name}
 
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "install", module_name, "--no-input", "--disable-pip-version-check"],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="ignore",
-        )
-        if result.returncode == 0:
-            return {"ok": True, "module": module_name, "installed": True}
-        return {
-            "ok": False,
-            "error": "pip install failed",
-            "module": module_name,
-            "returncode": result.returncode,
-            "stdout": (result.stdout or "").strip(),
-            "stderr": (result.stderr or "").strip(),
-        }
-    except Exception as e:
-        return {"ok": False, "error": "pip install exception", "module": module_name, "exception": str(e)}
+    result = _run_bounded_command(
+        [sys.executable, "-m", "pip", "install", module_name, "--no-input", "--disable-pip-version-check"],
+        cwd=cwd, timeout=INSTALL_TIMEOUT_SECONDS,
+    )
+    if result.get("returncode") == 0:
+        return {"ok": True, "module": module_name, "installed": True}
+    return {"ok": False, "module": module_name, **result, "error": result.get("error", "pip install failed")}
 
 
 def _resolve_executable(exe: str) -> str | None:

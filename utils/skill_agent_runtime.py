@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from typing import Any
 
@@ -15,6 +14,7 @@ from utils.skill_agent_exec import (
     _ensure_python_module,
     _missing_executable_hint,
     _resolve_executable,
+    _run_bounded_command,
     _skill_contains_python_module,
 )
 from utils.skill_agent_paths import (
@@ -52,10 +52,13 @@ class _AgentRuntime:
             return {"root": None, "skills": []}
         skills: list[dict[str, Any]] = []
         for folder in sorted(os.listdir(self.skills_root)):
-            path = os.path.join(self.skills_root, folder)
+            try:
+                path = _safe_join(self.skills_root, folder)
+                skill_md = _safe_join(path, "SKILL.md")
+            except (OSError, ValueError, TypeError):
+                continue
             if not os.path.isdir(path):
                 continue
-            skill_md = os.path.join(path, "SKILL.md")
             meta: dict[str, str] = {}
             if os.path.isfile(skill_md):
                 meta = _parse_frontmatter(_read_text(skill_md, 4000))
@@ -72,8 +75,11 @@ class _AgentRuntime:
         self._skill_metadata_cache.pop(skill_name, None)
         if not self.skills_root:
             return {"error": "skills_root not found"}
-        path = _safe_join(self.skills_root, skill_name)
-        skill_md = os.path.join(path, "SKILL.md")
+        try:
+            path = _safe_join(self.skills_root, skill_name)
+            skill_md = _safe_join(path, "SKILL.md")
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_skill_path"}
         if not os.path.isfile(skill_md):
             return {"error": "SKILL.md not found", "skill": skill_name}
         # A truncated skill can omit onboarding and safety instructions. Load the
@@ -95,7 +101,10 @@ class _AgentRuntime:
     def list_skill_files(self, skill_name: str, max_depth: int = 2) -> dict[str, Any]:
         if not self.skills_root:
             return {"error": "skills_root not found"}
-        skill_path = _safe_join(self.skills_root, skill_name)
+        try:
+            skill_path = _safe_join(self.skills_root, skill_name)
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_skill_path"}
         self._skill_files_listed.add(skill_name)
         return {"skill": skill_name, "entries": _list_dir(skill_path, max_depth=max_depth)}
 
@@ -105,11 +114,17 @@ class _AgentRuntime:
     def read_skill_file(self, skill_name: str, relative_path: str, max_chars: int = 12000) -> dict[str, Any]:
         if not self.skills_root:
             return {"error": "skills_root not found"}
-        skill_path = _safe_join(self.skills_root, skill_name)
+        try:
+            skill_path = _safe_join(self.skills_root, skill_name)
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_skill_path"}
         rp = _normalize_relative_file_path(relative_path)
         if not rp:
             return {"error": "invalid relative_path", "relative_path": relative_path}
-        file_path = _safe_join(skill_path, rp)
+        try:
+            file_path = _safe_join(skill_path, rp)
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_relative_path"}
         if not os.path.isfile(file_path):
             return {"error": "file not found", "path": relative_path}
         return {"path": file_path, "content": _read_text(file_path, max_chars)}
@@ -131,8 +146,10 @@ class _AgentRuntime:
             return {"error": "invalid relative_path", "relative_path": relative_path, "exception": str(e)}
         if os.path.isdir(path):
             return {"error": "path is a directory", "relative_path": relative_path, "path": path}
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.lexists(path) and not os.path.isfile(path):
+            return {"error": "path is not a regular file", "relative_path": relative_path}
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(content or "")
         except Exception as e:
@@ -184,7 +201,10 @@ class _AgentRuntime:
             return {"error": "skills_root not found"}
         if not command:
             return {"error": "command must be a non-empty list"}
-        skill_path = _safe_join(self.skills_root, skill_name)
+        try:
+            skill_path = _safe_join(self.skills_root, skill_name)
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_skill_path"}
         exe = command[0]
         if exe == "python":
             if "-m" in command:
@@ -209,30 +229,20 @@ class _AgentRuntime:
             missing = str(command[0] or exe)
             return {"error": "executable_not_found", "exe": missing, "hint": _missing_executable_hint(missing)}
         command = [resolved0] + command[1:]
-        command = _rewrite_uploads_paths_to_session_dir(command, session_dir=self.session_dir)
-        command = _rewrite_existing_session_files_to_abs(command, session_dir=self.session_dir)
-        command = _rewrite_out_arg_to_session_dir(command, session_dir=self.session_dir)
-        if cwd_relative:
-            cr = _normalize_relative_file_path(cwd_relative)
-            if not cr:
-                return {"error": "invalid cwd_relative", "cwd_relative": cwd_relative}
-            cwd = _safe_join(skill_path, cr)
-        else:
-            cwd = skill_path
         try:
-            result = subprocess.run(
-                command,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-            )
-            return {"returncode": result.returncode, "stdout": result.stdout.strip(), "stderr": result.stderr.strip()}
-        except FileNotFoundError as e:
-            return {"error": "executable_not_found", "exe": str(command[0] or exe), "exception": str(e)}
-        except Exception as e:
-            return {"error": "subprocess_failed", "exe": str(command[0] or exe), "exception": str(e)}
+            command = _rewrite_uploads_paths_to_session_dir(command, session_dir=self.session_dir)
+            command = _rewrite_existing_session_files_to_abs(command, session_dir=self.session_dir)
+            command = _rewrite_out_arg_to_session_dir(command, session_dir=self.session_dir)
+            if cwd_relative:
+                cr = _normalize_relative_file_path(cwd_relative)
+                if not cr:
+                    return {"error": "invalid cwd_relative", "cwd_relative": cwd_relative}
+                cwd = _safe_join(skill_path, cr)
+            else:
+                cwd = skill_path
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_command_path"}
+        return _run_bounded_command(command, cwd=cwd)
 
     def run_temp_command(
         self, *, command: list[str], cwd_relative: str | None = None, auto_install: bool = False
@@ -256,30 +266,20 @@ class _AgentRuntime:
             missing = str(command[0] or exe)
             return {"error": "executable_not_found", "exe": missing, "hint": _missing_executable_hint(missing)}
         command = [resolved0] + command[1:]
-        command = _rewrite_uploads_paths_to_session_dir(command, session_dir=self.session_dir)
-        command = _rewrite_existing_session_files_to_abs(command, session_dir=self.session_dir)
-        os.makedirs(self.session_dir, exist_ok=True)
-        if cwd_relative:
-            cr = _normalize_relative_file_path(cwd_relative)
-            if not cr:
-                return {"error": "invalid cwd_relative", "cwd_relative": cwd_relative}
-            cwd = _safe_join(self.session_dir, cr)
-        else:
-            cwd = self.session_dir
         try:
-            result = subprocess.run(
-                command,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-            )
-            return {"returncode": result.returncode, "stdout": result.stdout.strip(), "stderr": result.stderr.strip()}
-        except FileNotFoundError as e:
-            return {"error": "executable_not_found", "exe": str(command[0] or exe), "exception": str(e)}
-        except Exception as e:
-            return {"error": "subprocess_failed", "exe": str(command[0] or exe), "exception": str(e)}
+            command = _rewrite_uploads_paths_to_session_dir(command, session_dir=self.session_dir)
+            command = _rewrite_existing_session_files_to_abs(command, session_dir=self.session_dir)
+            os.makedirs(self.session_dir, exist_ok=True)
+            if cwd_relative:
+                cr = _normalize_relative_file_path(cwd_relative)
+                if not cr:
+                    return {"error": "invalid cwd_relative", "cwd_relative": cwd_relative}
+                cwd = _safe_join(self.session_dir, cr)
+            else:
+                cwd = self.session_dir
+        except (OSError, ValueError, TypeError):
+            return {"error": "invalid_command_path"}
+        return _run_bounded_command(command, cwd=cwd)
 
     def export_temp_file(
         self,
@@ -302,7 +302,7 @@ class _AgentRuntime:
             return {"error": "source file not found", "temp_relative_path": temp_relative_path}
         return {
             "source": src,
-            "relative_path": temp_relative_path,
+            "relative_path": rp,
             "bytes": os.path.getsize(src),
             "note": "export_temp_file does not copy files; tool marks final output only",
             "requested_name": workspace_relative_path,
@@ -339,6 +339,8 @@ class _AgentRuntime:
                         return {"error": "unsafe_archive_entry", "relative_path": os.path.relpath(entry_path, self.session_dir)}
                 for file in files:
                     file_path = os.path.join(root, file)
+                    if not os.path.isfile(file_path):
+                        return {"error": "unsafe_archive_entry", "relative_path": os.path.relpath(file_path, self.session_dir)}
                     if file.endswith('.zip') or file_path == zip_path:
                         continue
                     archive_files.append((file_path, os.path.relpath(file_path, self.session_dir)))

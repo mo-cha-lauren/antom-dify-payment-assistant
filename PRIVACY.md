@@ -22,6 +22,8 @@ The assistant reads public Antom documentation referenced by its pinned skill, i
 
 The inherited file-generation engine can run commands such as Python, shell commands, package managers, and HTTP clients with the plugin process's permissions. Commands can contact destinations beyond the documentation hosts and process files they can access. The temporary working directory is not an operating-system sandbox. Administrators must evaluate the plugin host's filesystem access, network access, and deployment isolation before enabling this capability.
 
+File tools reject symlinks below their allowed root. Ordinary commands have a 60-second limit, automatic Python dependency installation has a 120-second limit, and each process is limited to 1 MiB of combined captured stdout and stderr. Exceeding a limit stops the process group on POSIX hosts and returns a structured error without partial output. These limits do not restrict every filesystem or network operation performed by a command, nor replace host CPU, memory, disk, or network controls.
+
 The assistant is instructed to generate integration code and guidance without requesting merchant private keys, passwords, or access tokens. Antom CLI, MCP authentication, and merchant API operations belong in the merchant's own authorized environment. The plugin does not bundle a logged-in CLI/MCP account or shared merchant credentials. These instructions do not turn its command runner into a security boundary.
 
 ## User and administrator controls

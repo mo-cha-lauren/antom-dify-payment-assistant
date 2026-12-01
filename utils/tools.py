@@ -80,10 +80,24 @@ def _guess_mime_type(filename: str) -> str:
     return mime_type or "application/octet-stream"
 
 def _safe_join(root: str, relative_path: str) -> str:
+    """Keep file helpers within their root without following relative symlinks.
+
+    Resolve the trusted root for the containment comparison, but do not reject
+    system aliases above it (for example /tmp on macOS). This is a file-helper
+    boundary, not an OS sandbox for the separately exposed command runner.
+    """
     root_abs = os.path.abspath(root)
     joined = os.path.abspath(os.path.join(root_abs, relative_path))
     if os.path.commonpath([root_abs, joined]) != root_abs:
         raise ValueError("path is outside root")
+    current = root_abs
+    for part in os.path.relpath(joined, root_abs).split(os.sep):
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise ValueError("symlinks are not supported in file paths")
+    real_root = os.path.realpath(root_abs)
+    if os.path.commonpath([real_root, os.path.realpath(joined)]) != real_root:
+        raise ValueError("path resolves outside root")
     return joined
 
 def _read_text(path: str, max_chars: int = 12000) -> str:

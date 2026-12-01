@@ -7,7 +7,7 @@ identity:
   description:
     en_US: "Merchant onboarding guidance, payment product selection, integration help, and code generation with the official Antom integration skill. New merchants: https://s.antom.com/joinDify"
     zh_Hans: "使用 Antom 官方集成 Skill 提供商户入驻、支付选型、集成答疑与代码生成。新商户入驻：https://s.antom.com/joinDify"
-  icon: "skill.svg"
+  icon: "icon.png"
 
 #########################################################################################
 # If you want to support OAuth, you can uncomment the following code.

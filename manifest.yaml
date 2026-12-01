@@ -11,8 +11,8 @@ label:
 description:
   en_US: "Get started with Antom: merchant onboarding guidance, payment product selection, integration answers, and code generation using the official Antom integration skill. New merchants: https://s.antom.com/joinDify"
   zh_Hans: "基于 Antom 官方集成 Skill，提供商户入驻指引、支付产品选型、集成答疑和代码生成。新商户入驻：https://s.antom.com/joinDify"
-icon: skill.svg
-icon_dark: skill.svg
+icon: icon.png
+icon_dark: icon.png
 license: Apache-2.0
 privacy: PRIVACY.md
 repo: https://github.com/mo-cha-lauren/antom-dify-payment-assistant

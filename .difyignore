@@ -20,3 +20,6 @@ scripts/
 .coverage
 .gitignore
 RELEASE.md
+_assets/icon.svg
+_assets/icon-dark.svg
+_assets/skill.svg
