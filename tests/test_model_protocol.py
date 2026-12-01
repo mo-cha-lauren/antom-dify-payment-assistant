@@ -18,7 +18,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_ROOT))
 
 from tools.antom_payment_assistant import AntomPaymentAssistantTool
-from utils.skill_agent_storage import _get_session_dir_storage_key
+from utils.skill_agent_storage import _get_history_storage_key, _get_session_dir_storage_key, _storage_set_json
 
 
 class MemoryStorage:
@@ -53,7 +53,7 @@ def sdk_chunk(calls, index):
 
 
 class ModelProtocolTests(unittest.TestCase):
-    def run_script(self, responses, *, memory_turns=12, max_steps=None):
+    def run_script(self, responses, *, memory_turns=12, max_steps=None, history_state=None):
         with tempfile.TemporaryDirectory(prefix="antom-protocol-test-") as temp:
             root = Path(temp)
             skill = root / "skills/antom-integration/SKILL.md"
@@ -77,6 +77,10 @@ class ModelProtocolTests(unittest.TestCase):
                 model=SimpleNamespace(llm=SimpleNamespace(invoke=invoke)),
             )
             session.storage.set(_get_session_dir_storage_key(session), str(directory).encode())
+            self.last_storage = session.storage
+            self.last_history_key = _get_history_storage_key(session)
+            if history_state:
+                _storage_set_json(session.storage, self.last_history_key, history_state)
             tool = AntomPaymentAssistantTool(
                 runtime=ToolRuntime(credentials={}, user_id="test-user", session_id="test-session"),
                 session=session,
@@ -85,7 +89,7 @@ class ModelProtocolTests(unittest.TestCase):
                 "query": "Prepare the requested integration example", "model": {},
                 "skills_root": str(root / "skills"),
                 "max_steps": max_steps if max_steps is not None else len(responses),
-                "memory_turns": memory_turns, "history_turns": 0,
+                "memory_turns": memory_turns, "history_turns": 2 if history_state else 0,
             }))
             text = "".join(m.message.text for m in emitted if m.type.value == "text")
             return requests, emitted, text

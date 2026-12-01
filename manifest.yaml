@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.2.1
 type: plugin
 author: antom
 created_at: 2026-05-22T00:00:00Z
@@ -17,6 +17,13 @@ license: Apache-2.0
 privacy: PRIVACY.md
 repo: https://github.com/mo-cha-lauren/antom-dify-payment-assistant
 contact: luoxiaofan.lxf@ant-intl.com
+network:
+  domains:
+    - cdn.marmot-cloud.com
+    - docs.antom.com
+    - github.com
+    - raw.githubusercontent.com
+    - s.antom.com
 resource:
   memory: 536870912
   permission:
@@ -35,7 +42,7 @@ plugins:
   tools:
     - provider/antom_payment_assistant.yaml
 meta:
-  version: 0.2.0
+  version: 0.2.1
   arch:
     - amd64
     - arm64

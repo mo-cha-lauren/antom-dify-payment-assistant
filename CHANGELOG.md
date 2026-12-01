@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-01
+
+- Read official documentation and SDK references through a native HTTPS tool, independently of host command executables. Adapt the Dify prompt and skill overlay to use it for both native and JSON tool calls.
+- Filter provider reasoning tags and internal agent markers from answers and stored answer history, including streamed tag fragments. Keep tool-call arguments intact.
+- Use neutral in-progress messages instead of marking attempted tool calls as successful before they return.
+- Preserve the original Antom PNG, Dify merchant registration link and canonical skill source revision.
+
 ## 0.2.0 — 2026-12-01
 
 - Prepare the `antom/antom_payment_assistant` publisher migration from `ljf/antom_payment_assistant` 0.1.0; existing workflow nodes require migration to the new plugin identity.

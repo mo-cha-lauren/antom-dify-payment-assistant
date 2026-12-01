@@ -4,7 +4,7 @@ Get help with Antom merchant onboarding, payment product selection, integration 
 
 **New to Antom? [Start merchant onboarding through the Dify entry](https://s.antom.com/joinDify).** You can ask questions and generate code with placeholders before completing registration. To test or launch a real integration, follow Antom's account setup and product activation requirements for your merchant.
 
-Publisher: `antom` · Plugin: `antom_payment_assistant` · Version: `0.2.0`
+Publisher: `antom` · Plugin: `antom_payment_assistant` · Version: `0.2.1`
 
 [Chinese guide](readme/README_zh_Hans.md) · [Source code](https://github.com/mo-cha-lauren/antom-dify-payment-assistant) · [Privacy](PRIVACY.md)
 
@@ -20,7 +20,7 @@ The assistant covers the workflow described by the pinned official skill, includ
 
 ## Install and configure
 
-This source contains the `antom/antom_payment_assistant` 0.2.0 migration candidate. Until that Marketplace entry is reviewed and published, install the built `.difypkg` through Dify's local package installation option where your workspace policy permits it. Check the installed publisher and version before use.
+This source contains the `antom/antom_payment_assistant` 0.2.1 migration candidate. Until that Marketplace entry is reviewed and published, install the built `.difypkg` through Dify's local package installation option where your workspace policy permits it. Check the installed publisher and version before use.
 
 1. Install the package in your Dify workspace.
 2. Open **Integrations → Tools → Tool Plugins**, select **Antom Payment Assistant**, and add the `antom_payment_assistant` tool to a workflow or agent.
@@ -50,9 +50,11 @@ The stable tool name remains `antom_payment_assistant`.
 
 Outputs can include text, structured tool results, generated files, and a project ZIP. The original file-generation engine is retained. Its commands execute in the plugin host environment; its temporary working directory is **not a security sandbox**. Workspace operators should review this capability before enabling the plugin. See [PRIVACY.md](PRIVACY.md) for model requests, storage, files, and network use.
 
+Official references are read through a native HTTPS tool, without requiring `curl`, `wget`, or command execution. File creation and ZIP delivery also use native Python file operations. Optional checks of generated projects still depend on the runtimes available in the plugin host; a successful download does not mean that a generated application has been executed or its payment flow tested. Provider reasoning tags and internal agent markers are filtered from displayed answers.
+
 ## Official skill and Dify onboarding link
 
-The embedded `skills/antom-integration/SKILL.md` is a pinned build-time copy of the canonical official skill, with a small Dify-specific onboarding instruction directing new merchants to **https://s.antom.com/joinDify**. When referenced online documentation offers a generic signup link, the assistant should present the Dify link for merchant onboarding while preserving the official technical guidance.
+The embedded `skills/antom-integration/SKILL.md` is a pinned build-time copy of the canonical official skill, with a small Dify overlay directing new merchants to **https://s.antom.com/joinDify** and adapting documentation access to the native `fetch_documentation` tool. The canonical text is preserved, including its generic curl examples; the Dify access instructions take precedence inside this plugin. When referenced online documentation offers a generic signup link, the assistant should present the Dify link for merchant onboarding while preserving the official technical guidance.
 
 The exact upstream commit, original checksum, and adapted checksum are recorded in [skill-source.json](skill-source.json). Updating the official GitHub repository does not automatically replace the skill inside an already installed plugin. A maintainer must synchronize it, rebuild the package, and publish a new version. Referenced online documentation can still change independently.
 

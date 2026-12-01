@@ -10,10 +10,11 @@
   },
   "adaptation": {
     "registration_url": "https://s.antom.com/joinDify",
-    "method": "prepend_dify_merchant_onboarding_section",
+    "method": "prepend_dify_onboarding_and_document_access_sections",
+    "documentation_tool": "fetch_documentation",
     "direct_url_replacements": [],
-    "reason": "The canonical skill contains no registration URL. Its online onboarding guide uses a generic entry, so Dify-specific guidance selects joinDify for merchant-facing registration links.",
+    "reason": "The canonical skill contains no registration URL. The Dify overlay selects joinDify for merchant-facing registration and uses the plugin's native documentation tool in place of shell-based curl examples.",
     "preserved": "All canonical skill content, online documentation links, payment guidance, and security red lines.",
-    "skill_sha256": "55a8b435d3d4a331d90e45ea0e2efcdf6ddc5b0546e77b53eef67a41540d1e2f"
+    "skill_sha256": "c7878fdcd14ae208be010b112aef8333aa9e1910c9f966cfd8e7f55b96ae9c33"
   }
 }

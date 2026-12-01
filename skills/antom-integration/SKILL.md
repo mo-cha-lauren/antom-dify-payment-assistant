@@ -14,6 +14,10 @@ When a merchant needs a new Antom account, use the [Antom registration entry for
 - Merchants with an existing Antom account should continue with their own account; do not ask them to register again.
 - Account registration is not a prerequisite for preparing code, local builds, or offline tests. Explain the available starting paths from the official onboarding guide and reuse the merchant's existing choice.
 
+# Dify Documentation Access
+
+Inside this Dify plugin, use `fetch_documentation(url)` to read the official documentation and SDK source linked by this skill. This native HTTP tool replaces the general-purpose `curl` command examples below and does not require a shell or external executables. Use the current document links to select the appropriate references. Dashboard and signup links are for the merchant's browser, not documentation retrieval. If retrieval fails, report the tool's actual error and the unverified details; do not cycle through curl, wget, Python, and Node to fetch the same document. File generation and ZIP delivery use the plugin's native file tools independently of command availability.
+
 # Scope
 
 Use this skill to:

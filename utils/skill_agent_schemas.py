@@ -12,6 +12,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "fetch_documentation",
+            "description": "Read public Antom documentation or official SDK source directly over HTTPS. Use for links from the integration skill; no curl, Python command, or other executable is needed. Supports the Antom integration CDN, docs.antom.com/ac/, and the five alipay/global-open-sdk repositories. Results and failures are cached for this run; do not retry failed URLs using commands.",
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string", "minLength": 1}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_skill_metadata",
             "description": "Read SKILL.md and metadata from the specified skill package.",
             "parameters": {
@@ -122,11 +134,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "run_temp_command",
-            "description": "Run a command in the temporary session directory using a supported executable. Use curl to retrieve reference documentation, for example: command=[\"curl\", \"-sL\", \"https://example.com/doc.md\"]",
+            "description": "Run a command in the temporary session directory using a supported executable to prepare or check generated artifacts. Use fetch_documentation for public reference documents.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "array", "items": {"type": "string"}, "description": "Command and arguments as a list, for example [\"curl\", \"-sL\", \"URL\"]"},
+                    "command": {"type": "array", "items": {"type": "string"}, "description": "Command and arguments as a list."},
                     "cwd_relative": {"type": "string"},
                     "auto_install": {"type": "boolean", "default": False},
                 },
@@ -172,6 +184,7 @@ def _validate_tool_arguments(tool_name: str, arguments: Any) -> tuple[bool, str]
         return False, "arguments must be an object (dict)"
 
     required: dict[str, list[str]] = {
+        "fetch_documentation": ["url"],
         "get_skill_metadata": ["skill_name"],
         "list_skill_files": ["skill_name"],
         "read_skill_file": ["skill_name", "relative_path"],

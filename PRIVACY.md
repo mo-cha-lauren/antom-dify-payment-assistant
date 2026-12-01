@@ -1,6 +1,6 @@
 # Privacy and runtime behavior
 
-Effective date: 2026-12-01 · Plugin version: 0.2.0
+Effective date: 2026-12-01 · Plugin version: 0.2.1
 
 Antom Payment Assistant runs inside your Dify plugin host. It has no separate developer-operated backend or analytics service. This statement does not mean that prompts or files stay only on your device: Dify, your selected model provider, and destinations requested by tools can process data as described below.
 
@@ -18,7 +18,7 @@ Version 0.2.0 isolates storage keys by the host's application/endpoint and conve
 
 ## Network and command execution
 
-The assistant reads public Antom documentation referenced by its pinned skill, including docs.antom.com and cdn.marmot-cloud.com. Merchant registration links use https://s.antom.com/joinDify and lead to Antom's onboarding site; normal browser data is then handled by that site.
+The assistant reads public Antom documentation referenced by its pinned skill at docs.antom.com and cdn.marmot-cloud.com, plus official Alipay Global Open SDK source on GitHub/raw.githubusercontent.com. The native documentation tool makes public HTTPS GET requests without merchant credentials, rejects unsupported destinations, bounds response size and duration, and keeps results in memory for the current run. Retrieved text is sent to the selected model as reference material. Merchant registration links use https://s.antom.com/joinDify and lead to Antom's onboarding site; normal browser data is then handled by that site.
 
 The inherited file-generation engine can run commands such as Python, shell commands, package managers, and HTTP clients with the plugin process's permissions. Commands can contact destinations beyond the documentation hosts and process files they can access. The temporary working directory is not an operating-system sandbox. Administrators must evaluate the plugin host's filesystem access, network access, and deployment isolation before enabling this capability.
 

@@ -30,6 +30,7 @@ from utils.tools import (
 
 from utils.antom_prompt import build_system_prompt
 from utils.model_protocol import compact_prompt_messages
+from utils.reasoning_filter import ReasoningStreamFilter, clean_model_text, clean_user_text
 from utils.skill_agent_constants import HISTORY_TRANSCRIPT_MAX_CHARS
 from utils.skill_agent_debug import _dbg, _model_brief
 from utils.skill_agent_exec import _detect_skills_root
@@ -139,7 +140,7 @@ class AntomPaymentAssistantTool(Tool):
                     if not isinstance(t, dict):
                         continue
                     u = str(t.get("user") or "").strip()
-                    a = str(t.get("assistant") or "").strip()
+                    a = clean_user_text(str(t.get("assistant") or ""))
                     if not u and not a:
                         continue
                     picked.append((u, a))
@@ -205,7 +206,7 @@ class AntomPaymentAssistantTool(Tool):
         final_text_already_streamed = False
 
         def stream_text_to_user(text: str, chunk_size: int = 8) -> Generator[ToolInvokeMessage]:
-            s = (text or "").strip()
+            s = clean_user_text(text)
             if not s:
                 return
             step = max(1, int(chunk_size))
@@ -296,6 +297,8 @@ class AntomPaymentAssistantTool(Tool):
             nontext_content: list[dict[str, Any]] = []
             tool_calls_all: list[Any] = []
             text_parts: list[str] = []
+            visible_parts: list[str] = []
+            reasoning_filter = ReasoningStreamFilter()
             chunks_count = 0
             streamed_any = False
             saw_tool_calls = False
@@ -307,17 +310,21 @@ class AntomPaymentAssistantTool(Tool):
                 nonlocal streamed_any
                 if not text:
                     return
-                tagged = "\n【Antom_Skill_Agent】\n" + text.strip() + "\n\n"
+                tagged = "\n" + clean_user_text(text) + "\n\n"
                 step = max(1, int(typing_chunk))
                 for i in range(0, len(tagged), step):
                     yield self.create_text_message(tagged[i: i + step])
                     streamed_any = True
 
-            def should_emit_user_text(text: str) -> bool:
+            def should_emit_user_text(text: str, *, final: bool = False) -> bool:
                 if not text:
                     return False
                 s = str(text)
                 stripped = s.lstrip()
+                # Until complete, a JSON/fenced response may be the fallback
+                # tool protocol. Do not flash raw protocol fragments to users.
+                if not final and ("{" in s or "`" in s):
+                    return False
                 if stripped.startswith("{") and _extract_first_json_object(s) is None:
                     return False
                 if stripped.startswith("```") and stripped.count("```") < 2:
@@ -368,8 +375,8 @@ class AntomPaymentAssistantTool(Tool):
                             saw_tool_calls = True
                     if text:
                         text_parts.append(text)
-                    combined_text = "".join(text_parts).strip()
-                    if combined_text and not saw_tool_calls and should_emit_user_text(combined_text):
+                    combined_text = clean_model_text("".join(text_parts), preserve_protocol=True).strip()
+                    if combined_text and not saw_tool_calls and should_emit_user_text(combined_text, final=True):
                         yield from emit_typing(combined_text)
                     return combined_text, tool_calls_all, nontext_content, chunks_count, streamed_any
 
@@ -391,10 +398,11 @@ class AntomPaymentAssistantTool(Tool):
                             saw_tool_calls = True
                     if t:
                         text_parts.append(t)
-                        combined_text_live = "".join(text_parts).strip()
+                        visible_parts.append(reasoning_filter.feed(t))
+                        combined_text_live = "".join(visible_parts).strip()
                         if combined_text_live and not saw_tool_calls and should_emit_user_text(combined_text_live):
                             if not emitted_prefix:
-                                yield self.create_text_message("\n【Antom_Skill_Agent】\n")
+                                yield self.create_text_message("\n")
                                 emitted_prefix = True
                             new = combined_text_live[emitted_len:]
                             if new:
@@ -403,10 +411,17 @@ class AntomPaymentAssistantTool(Tool):
                                     yield self.create_text_message(new[i: i + step])
                                     streamed_any = True
                                 emitted_len = len(combined_text_live)
-                combined_text = "".join(text_parts).strip()
+                combined_text = clean_model_text("".join(text_parts), preserve_protocol=True).strip()
+                if not saw_tool_calls and should_emit_user_text(combined_text, final=True):
+                    # Flush text held while a JSON/code block was incomplete.
+                    remaining = clean_user_text(combined_text)[emitted_len:]
+                    if emitted_prefix and remaining:
+                        for i in range(0, len(remaining), typing_chunk):
+                            yield self.create_text_message(remaining[i: i + typing_chunk])
+                            streamed_any = True
                 if emitted_prefix:
                     yield self.create_text_message("\n\n")
-                elif combined_text and not saw_tool_calls and should_emit_user_text(combined_text):
+                elif combined_text and not saw_tool_calls and should_emit_user_text(combined_text, final=True):
                     yield from emit_typing(combined_text)
                 return combined_text, tool_calls_all, nontext_content, chunks_count, streamed_any
             except Exception:
@@ -441,7 +456,7 @@ class AntomPaymentAssistantTool(Tool):
                         _dbg(f"nontext_assets_saved={len(saved_assets)} paths={_shorten_text(saved_assets, 300)}")
                 if tool_calls:
                     empty_responses = 0
-                    messages.append(AssistantPromptMessage(content=res_text or "", tool_calls=tool_calls))
+                    messages.append(AssistantPromptMessage(content=clean_user_text(res_text), tool_calls=tool_calls))
                     forced_text: str | None = None
                     retry_prompts: list[str] = []
                     for tc in tool_calls:
@@ -512,41 +527,45 @@ class AntomPaymentAssistantTool(Tool):
 
                         if tool_name == "get_skill_metadata":
                             yield self.create_text_message(
-                                f"✅ Reading the skill guide: {str(arguments.get('skill_name') or '')}…\n"
+                                f"Reading the skill guide: {str(arguments.get('skill_name') or '')}…\n"
                             )
+                        elif tool_name == "fetch_documentation":
+                            yield self.create_text_message("Reading Antom documentation…\n")
                         elif tool_name == "list_skill_files":
                             yield self.create_text_message(
-                                f"✅ Inspecting skill files: {str(arguments.get('skill_name') or '')}…\n"
+                                f"Inspecting skill files: {str(arguments.get('skill_name') or '')}…\n"
                             )
                         elif tool_name == "read_skill_file":
                             yield self.create_text_message(
-                                f"✅ Reading skill file {str(arguments.get('relative_path') or '')} from {str(arguments.get('skill_name') or '')}…\n"
+                                f"Reading skill file {str(arguments.get('relative_path') or '')} from {str(arguments.get('skill_name') or '')}…\n"
                             )
                         elif tool_name == "run_skill_command":
                             yield self.create_text_message(
-                                f"✅ Running a command for skill {str(arguments.get('skill_name') or '')}…\n"
+                                f"Running a command for skill {str(arguments.get('skill_name') or '')}…\n"
                             )
                         elif tool_name == "write_temp_file":
                             yield self.create_text_message(
-                                f"✅ Writing session file: {str(arguments.get('relative_path') or '')}…\n"
+                                f"Writing session file: {str(arguments.get('relative_path') or '')}…\n"
                             )
                         elif tool_name == "read_temp_file":
                             yield self.create_text_message(
-                                f"✅ Reading session file: {str(arguments.get('relative_path') or '')}…\n"
+                                f"Reading session file: {str(arguments.get('relative_path') or '')}…\n"
                             )
                         elif tool_name == "list_temp_files":
-                            yield self.create_text_message("✅ Listing session files…\n")
+                            yield self.create_text_message("Listing session files…\n")
                         elif tool_name == "run_temp_command":
-                            yield self.create_text_message("✅ Running a command in the session directory…\n")
+                            yield self.create_text_message("Running a command in the session directory…\n")
                         elif tool_name == "export_temp_file":
                             yield self.create_text_message(
-                                f"✅ Marking file for delivery: {str(arguments.get('temp_relative_path') or '')}…\n"
+                                f"Marking file for delivery: {str(arguments.get('temp_relative_path') or '')}…\n"
                             )
                         elif tool_name == "create_zip_archive":
-                            yield self.create_text_message("✅ Creating ZIP archive…\n")
+                            yield self.create_text_message("Creating ZIP archive…\n")
 
                         if tool_name == "get_skill_metadata":
                             result = runtime.get_skill_metadata(str(arguments.get("skill_name") or ""))
+                        elif tool_name == "fetch_documentation":
+                            result = runtime.fetch_documentation(str(arguments.get("url") or ""))
                         elif tool_name == "list_skill_files":
                             result = runtime.list_skill_files(
                                 str(arguments.get("skill_name") or ""),
@@ -704,7 +723,9 @@ class AntomPaymentAssistantTool(Tool):
                 action: dict[str, Any] | None = None
                 if json_text:
                     try:
-                        action = json.loads(json_text)
+                        candidate = json.loads(json_text)
+                        if isinstance(candidate, dict) and candidate.get("type") in {"tool", "final"}:
+                            action = candidate
                     except Exception:
                         action = None
                 _dbg(f"json_protocol detected={bool(action)} snippet={_shorten_text(json_text or '', 200)}")
@@ -724,10 +745,10 @@ class AntomPaymentAssistantTool(Tool):
 
                 if not action or action.get("type") == "final":
                     if action and action.get("type") == "final":
-                        final_text = str(action.get("content") or "")
+                        final_text = clean_user_text(str(action.get("content") or ""))
                         _dbg(f"final_json content_len={len(final_text)}")
                     else:
-                        final_text = res_text
+                        final_text = clean_user_text(res_text)
                         _dbg(f"final_text content_len={len(final_text)}")
                         if streamed_any and final_text:
                             final_text_already_streamed = True
@@ -745,7 +766,7 @@ class AntomPaymentAssistantTool(Tool):
                     break
 
                 if action.get("type") != "tool":
-                    final_text = res_text
+                    final_text = clean_user_text(res_text)
                     _dbg(f"final_non_tool type={action.get('type')!s} content_len={len(final_text)}")
                     break
 
@@ -822,35 +843,39 @@ class AntomPaymentAssistantTool(Tool):
                 messages.append(AssistantPromptMessage(content=json.dumps(action, ensure_ascii=False)))
 
                 if name == "get_skill_metadata":
-                    yield self.create_text_message(f"✅ Reading the skill guide: {str(arguments.get('skill_name') or '')}…\n")
+                    yield self.create_text_message(f"Reading the skill guide: {str(arguments.get('skill_name') or '')}…\n")
+                elif name == "fetch_documentation":
+                    yield self.create_text_message("Reading Antom documentation…\n")
                 elif name == "list_skill_files":
                     yield self.create_text_message(
-                        f"✅ Inspecting skill files: {str(arguments.get('skill_name') or '')}…\n")
+                        f"Inspecting skill files: {str(arguments.get('skill_name') or '')}…\n")
                 elif name == "read_skill_file":
                     yield self.create_text_message(
-                        f"✅ Reading skill file {str(arguments.get('relative_path') or '')} from {str(arguments.get('skill_name') or '')}…\n"
+                        f"Reading skill file {str(arguments.get('relative_path') or '')} from {str(arguments.get('skill_name') or '')}…\n"
                     )
                 elif name == "run_skill_command":
                     yield self.create_text_message(
-                        f"✅ Running a command for skill {str(arguments.get('skill_name') or '')}…\n"
+                        f"Running a command for skill {str(arguments.get('skill_name') or '')}…\n"
                     )
                 elif name == "write_temp_file":
                     yield self.create_text_message(
-                        f"✅ Writing session file: {str(arguments.get('relative_path') or '')}…\n")
+                        f"Writing session file: {str(arguments.get('relative_path') or '')}…\n")
                 elif name == "read_temp_file":
-                    yield self.create_text_message(f"✅ Reading session file: {str(arguments.get('relative_path') or '')}…\n")
+                    yield self.create_text_message(f"Reading session file: {str(arguments.get('relative_path') or '')}…\n")
                 elif name == "list_temp_files":
-                    yield self.create_text_message("✅ Listing session files…\n")
+                    yield self.create_text_message("Listing session files…\n")
                 elif name == "run_temp_command":
-                    yield self.create_text_message("✅ Running a command in the session directory…\n")
+                    yield self.create_text_message("Running a command in the session directory…\n")
                 elif name == "export_temp_file":
                     yield self.create_text_message(
-                        f"✅ Marking file for delivery: {str(arguments.get('temp_relative_path') or '')}…\n")
+                        f"Marking file for delivery: {str(arguments.get('temp_relative_path') or '')}…\n")
                 elif name == "create_zip_archive":
-                    yield self.create_text_message("✅ Creating ZIP archive…\n")
+                    yield self.create_text_message("Creating ZIP archive…\n")
 
                 if name == "get_skill_metadata":
                     result = runtime.get_skill_metadata(str(arguments.get("skill_name") or ""))
+                elif name == "fetch_documentation":
+                    result = runtime.fetch_documentation(str(arguments.get("url") or ""))
                 elif name == "list_skill_files":
                     result = runtime.list_skill_files(
                         str(arguments.get("skill_name") or ""),
@@ -995,6 +1020,8 @@ class AntomPaymentAssistantTool(Tool):
                 has_any_files = False
 
             assistant_text_for_history = ""
+            if final_text:
+                final_text = clean_user_text(final_text)
             if final_text and final_text.strip():
                 if not files_to_send and final_text.strip() == "Files generated.":
                     final_text = "Intermediate files were generated, but none were marked for delivery with export_temp_file."

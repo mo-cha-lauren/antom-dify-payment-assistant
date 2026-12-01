@@ -9,6 +9,7 @@ import os
 import sys
 from typing import Any
 
+from utils.documentation import fetch_documentation as _fetch_documentation, normalize_documentation_url
 from utils.skill_agent_constants import ALLOWED_COMMANDS
 from utils.skill_agent_exec import (
     _ensure_python_module,
@@ -42,6 +43,22 @@ class _AgentRuntime:
         self.memory_turns = memory_turns
         self._skill_metadata_cache: dict[str, dict[str, Any]] = {}
         self._skill_files_listed: set[str] = set()
+        self._documentation_cache: dict[str, dict[str, Any]] = {}
+
+    def fetch_documentation(self, url: str) -> dict[str, Any]:
+        if not self.has_skill_metadata("antom-integration"):
+            return {
+                "error": "skill_md_required", "skill": "antom-integration",
+                "detail": "Read the bundled antom-integration SKILL.md with get_skill_metadata before retrieving references.",
+            }
+        normalized = normalize_documentation_url(url)
+        if normalized is None:
+            return {"error": "unsupported_documentation_url"}
+        if normalized in self._documentation_cache:
+            return {**self._documentation_cache[normalized], "cached": True}
+        result = _fetch_documentation(normalized)
+        self._documentation_cache[normalized] = result
+        return {**result, "cached": False}
 
     def has_skill_metadata(self, skill_name: str) -> bool:
         cached = self._skill_metadata_cache.get(skill_name)
