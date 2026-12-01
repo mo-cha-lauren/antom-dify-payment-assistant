@@ -1,0 +1,17 @@
+{
+  "original_plugin": {
+    "identity": "ljf/antom_payment_assistant",
+    "version": "0.1.0",
+    "repository": "https://github.com/liangxing476-hash/dify-plugins",
+    "revision": "c5190628d77801d7356eaee8d6ab01ed065093f6",
+    "package_path": "ljf/antom_payment_assistant/antom_payment_assistant.difypkg",
+    "package_sha256": "2ce4a52d9b9ccef491bc1848127abde3b54f6453a1329d08d426f63a5e044bb5",
+    "original_submission": "https://github.com/langgenius/dify-plugins/pull/2497",
+    "license": "Apache-2.0",
+    "engine_origin": "https://github.com/lfenghx/skill_agent"
+  },
+  "extraction": {
+    "method": "Extract source, manifest, tool/provider definitions, license notices and SVG assets from the public package; exclude development-agent files, environment files and compiled artifacts.",
+    "changes": "Replace obsolete embedded skill and prompt requirements, add Dify onboarding, update publisher and SDK, harden session and ZIP handling, document actual data handling. See CHANGELOG.md and skill-source.json."
+  }
+}

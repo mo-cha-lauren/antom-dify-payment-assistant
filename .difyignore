@@ -1,0 +1,22 @@
+# Runtime package excludes development files and local state.
+.git/
+.github/
+.agents/
+.codex/
+.claude/
+.env*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+*.difypkg
+dist/
+build/
+tests/
+scripts/
+.pytest_cache/
+.coverage
+.gitignore
+RELEASE.md
