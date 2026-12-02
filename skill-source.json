@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repository": "https://github.com/ant-intl/antom-ai-tools",
+    "revision": "e8a1bca42be67cfaf3a884f074e395e20171615f",
+    "skill_path": "skills/antom-integration/SKILL.md",
+    "skill_sha256": "5e8bf2fcdadf50ac4dd530e456c0ffedec3e3159db4b72ddfa8d4dcaf546a3aa",
+    "license_path": "LICENSE",
+    "license_sha256": "240c1022b65c19d0b344cb615f99b165fc5667b54f204182dd144a18acc25ca1"
+  },
+  "adaptation": {
+    "registration_url": "https://s.antom.com/joinDify",
+    "method": "prepend_dify_onboarding_and_document_access_sections",
+    "documentation_tool": "fetch_documentation",
+    "direct_url_replacements": [],
+    "reason": "The canonical skill contains no registration URL. The Dify overlay selects joinDify for merchant-facing registration and uses the plugin's native documentation tool in place of shell-based curl examples.",
+    "preserved": "All canonical skill content, online documentation links, payment guidance, and security red lines.",
+    "skill_sha256": "c7878fdcd14ae208be010b112aef8333aa9e1910c9f966cfd8e7f55b96ae9c33"
+  }
+}

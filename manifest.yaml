@@ -1,0 +1,53 @@
+version: 0.2.1
+type: plugin
+author: antom
+created_at: 2026-05-22T00:00:00Z
+name: antom_payment_assistant
+tags:
+  - finance
+label:
+  en_US: Antom Payment Assistant
+  zh_Hans: Antom Payment Assistant
+description:
+  en_US: "Get started with Antom: merchant onboarding guidance, payment product selection, integration answers, and code generation using the official Antom integration skill. New merchants: https://s.antom.com/joinDify"
+  zh_Hans: "基于 Antom 官方集成 Skill，提供商户入驻指引、支付产品选型、集成答疑和代码生成。新商户入驻：https://s.antom.com/joinDify"
+icon: icon.png
+icon_dark: icon.png
+license: Apache-2.0
+privacy: PRIVACY.md
+repo: https://github.com/mo-cha-lauren/antom-dify-payment-assistant
+contact: luoxiaofan.lxf@ant-intl.com
+network:
+  domains:
+    - cdn.marmot-cloud.com
+    - docs.antom.com
+    - github.com
+    - raw.githubusercontent.com
+    - s.antom.com
+resource:
+  memory: 536870912
+  permission:
+    model:
+      enabled: true
+      llm: true
+      text_embedding: false
+      rerank: false
+      tts: false
+      speech2text: false
+      moderation: false
+    storage:
+      enabled: true
+      size: 104857600
+plugins:
+  tools:
+    - provider/antom_payment_assistant.yaml
+meta:
+  version: 0.2.1
+  arch:
+    - amd64
+    - arm64
+  runner:
+    language: python
+    version: "3.12"
+    entrypoint: main
+  minimum_dify_version: "1.0.0"
