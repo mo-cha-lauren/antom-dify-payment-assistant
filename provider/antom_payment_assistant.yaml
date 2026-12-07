@@ -5,8 +5,8 @@ identity:
     en_US: "Antom Payment Assistant"
     zh_Hans: "Antom Payment Assistant"
   description:
-    en_US: "Merchant onboarding guidance, payment product selection, integration help, and code generation with the official Antom integration skill. New merchants: https://s.antom.com/joinDify"
-    zh_Hans: "使用 Antom 官方集成 Skill 提供商户入驻、支付选型、集成答疑与代码生成。新商户入驻：https://s.antom.com/joinDify"
+    en_US: "AI assistant for Antom One-time Payments, Tokenized Payment and Billing subscriptions: product selection, integration guidance and code generation with the official skill. New merchants: https://s.antom.com/joinDify"
+    zh_Hans: "基于 Antom 官方集成 Skill，提供单笔支付、Tokenized Payment 和 Billing 订阅支付的选型、集成指引与代码生成。新商户入驻：https://s.antom.com/joinDify"
   icon: "icon.png"
 
 #########################################################################################
